@@ -1,0 +1,8 @@
+config_local.py
+__pycache__/
+*.pyc
+logs/
+logs_sim/
+dataset/
+test_dataset/
+model_out/

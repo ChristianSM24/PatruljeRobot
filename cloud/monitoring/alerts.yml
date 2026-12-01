@@ -1,0 +1,29 @@
+groups:
+  - name: patrulje
+    rules:
+      - alert: RobotOffline
+        expr: patrol_seconds_since_status > 30
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Robotten har ikke sendt status i over 30 sekunder"
+
+      - alert: IngestNede
+        expr: up{job="ingest"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Ingest-servicen svarer ikke, data bliver ikke gemt"
+
+      - alert: MangeAfvisteBeskeder
+        expr: increase(patrol_rejected_messages_total[5m]) > 20
+        labels: { severity: warning }
+        annotations:
+          summary: "Mange ugyldige MQTT-beskeder - fejl på robotten eller nogen der prøver noget"
+
+      - alert: DiskNaestenFuld
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Under 15 % ledig disk på VM'en"

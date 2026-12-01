@@ -1,0 +1,21 @@
+# Adgangsregler (authorization). Hvem der er hvem (authentication)
+# står i passwd-filen. Alt der ikke er tilladt her, er forbudt.
+
+# Robotten: sender data, modtager kun kommandoer
+user robot1
+topic write patrol/robot1/status
+topic write patrol/robot1/event
+topic write patrol/robot1/image
+topic write patrol/robot1/alarm
+topic read  patrol/robot1/cmd
+
+# Operator (dashboardet): sender kommandoer og læser alt fra robotten.
+# "read patrol/robot1/#" er nødvendig, fordi Mosquitto 2 kun tillader en
+# wildcard-subscription hvis hele wildcardet er dækket af ACL'en.
+user operator
+topic write patrol/robot1/cmd
+topic read  patrol/robot1/#
+
+# Ingest: gemmer data i databasen og må kun læse (også cmd, til audit-log)
+user ingest
+topic read  patrol/robot1/#

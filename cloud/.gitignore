@@ -1,0 +1,10 @@
+# Alt hemmeligt bliver genereret på VM'en og må aldrig i git
+secrets/
+.env
+terraform/*.tfstate*
+terraform/.terraform/
+terraform/terraform.tfvars
+tests/.env.test
+__pycache__/
+.venv/
+*.pyc

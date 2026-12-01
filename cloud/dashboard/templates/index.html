@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top">
+  <h1>Patruljerobot <span class="muted">{{ robot }}</span></h1>
+  <div class="who">
+    {{ user.name }} <span class="badge">{{ user.role }}</span>
+    <form method="post" action="{{ url_for('logout') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="link">Log ud</button>
+    </form>
+  </div>
+</header>
+
+<main id="app" data-csrf="{{ csrf }}" data-role="{{ user.role }}">
+  <section id="alarm-banner" class="alarm" hidden></section>
+
+  <div class="grid">
+    <section class="card" id="status-card">
+      <h2>Status</h2>
+      <p class="big" id="online">–</p>
+      <dl>
+        <dt>Tilstand</dt><dd id="state">–</dd>
+        <dt>Checkpoint</dt><dd id="checkpoint">–</dd>
+        <dt>Batteri</dt><dd id="battery">–</dd>
+        <dt>Sidst hørt</dt><dd id="last-seen">–</dd>
+        <dt>Broker</dt><dd id="broker">–</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Styring</h2>
+      {% if user.role == "operator" %}
+      <div class="buttons">
+        <button data-cmd="start" class="go">Start</button>
+        <button data-cmd="stop" class="stop">Stop</button>
+        <button data-cmd="return">Kør hjem</button>
+      </div>
+      <p id="cmd-result" class="muted" aria-live="polite"></p>
+      {% else %}
+      <p class="muted">Du har læseadgang. Kun operatører kan styre robotten.</p>
+      {% endif %}
+      <h3>Seneste kommandoer</h3>
+      <ul id="commands" class="plain"></ul>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Fund</h2>
+    <table>
+      <thead><tr><th>Tid</th><th>Checkpoint</th><th>Klasse</th><th>Sikkerhed</th><th>Billede</th></tr></thead>
+      <tbody id="events"><tr><td colspan="5" class="muted">Ingen fund endnu</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<dialog id="viewer"><img id="viewer-img" alt="Billede fra robotten"><button id="viewer-close">Luk</button></dialog>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

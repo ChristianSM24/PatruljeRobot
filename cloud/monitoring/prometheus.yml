@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # VM'ens CPU, RAM, disk, netværk (som i opgave 4)
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # Vores egne tal fra ingest: beskeder pr. topic, afviste beskeder,
+  # og hvor længe siden robotten sidst sendte status
+  - job_name: ingest
+    static_configs:
+      - targets: ["ingest:9101"]

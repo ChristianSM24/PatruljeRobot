@@ -1,0 +1,6 @@
+# Kopiér til terraform.tfvars og udfyld. terraform.tfvars må ikke i git.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+dns_label       = "patrulje-gruppe7"
+admin_cidrs     = ["85.191.12.34/32"]
+repo_url        = "https://github.com/<jeres-bruger>/PatruljeRobot.git"
+acme_email      = "studienummer@edu.zealand.dk"

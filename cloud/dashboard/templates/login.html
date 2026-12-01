@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log ind – Patruljerobot{% endblock %}
+{% block body %}
+<main class="login">
+  <h1>Patruljerobot</h1>
+  <p class="muted">Overvågning – kun for autoriserede brugere</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('login') }}" autocomplete="on">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Brugernavn <input name="username" id="username" required autocomplete="username"></label>
+    <label>Password <input name="password" id="password" type="password" required autocomplete="current-password"></label>
+    <button type="submit">Log ind</button>
+  </form>
+</main>
+{% endblock %}

@@ -1,0 +1,42 @@
+#cloud-config
+# Køres én gang ved første boot. Installerer Docker, henter vores repo og
+# starter hele stakken. Hemmeligheder bliver genereret her på VM'en og
+# ender derfor aldrig i git eller i Terraform state.
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - openssl
+  - fail2ban
+  - unattended-upgrades
+
+write_files:
+  # SSH: kun nøgler, ingen root-login
+  - path: /etc/ssh/sshd_config.d/99-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+      KbdInteractiveAuthentication no
+      MaxAuthTries 3
+  - path: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      bantime = 1h
+
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ${admin_user}
+  - systemctl restart ssh
+  - systemctl enable --now fail2ban
+  # Robotkoden og cloud-koden ligger i samme repo. Cloud-delen er i mappen cloud/
+  - git clone --branch ${repo_branch} ${repo_url} /opt/patruljerobot
+  - chown -R ${admin_user}:${admin_user} /opt/patruljerobot
+  # setup.sh sætter selv ejer og rettigheder på secrets/
+  - cd /opt/patruljerobot/${repo_subdir} && bash ./scripts/setup.sh "${fqdn}" "${public_ip}" "${acme_email}"
+
+final_message: "Patrulje-cloud klar efter $UPTIME sekunder"

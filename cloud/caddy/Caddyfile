@@ -1,0 +1,20 @@
+# Caddy henter selv et gyldigt certifikat fra Let's Encrypt til vores
+# Azure-DNS-navn og redirecter automatisk HTTP til HTTPS.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy dashboard:8000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

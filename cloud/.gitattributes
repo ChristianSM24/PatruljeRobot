@@ -1,0 +1,5 @@
+# Alt i cloud/ skal have Linux-linjeskift (LF), også hvis det er committet fra Windows.
+# Ellers fejler shell-scripts og konfigfiler på VM'en.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

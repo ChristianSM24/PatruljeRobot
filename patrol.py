@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Patrol robot: drives the route, classifies at checkpoints, reports over MQTT.
-
-    python patrol.py                    # wait for a "start" command over MQTT
-    python patrol.py --autostart        # start driving straight away
-    python patrol.py --autostart --laps 5   # stop after 5 laps (lap test for the report)
-    python patrol.py --simulate --autostart --laps 2   # no robot: fake track, fake camera
-
-States:  IDLE -> DRIVE -> CHECKPOINT -> LEAVE -> DRIVE ...
-         DRIVE -> OBSTACLE -> DRIVE        (something closer than OBSTACLE_CM)
-         DRIVE -> SEARCH -> DRIVE / LOST   (3 IR sensors only: line lost, turn to find it;
-                                            LOST waits for a "start" command)
-         any   -> STOPPED                  ("stop" command; "start" resumes)
-         "return": drive on without classifying until checkpoint 1, then IDLE.
-
-Every checkpoint, obstacle and command is logged to logs/patrol_<date>.csv,
-with the image saved under logs/images/ (evidence for the report).
-"""
 import argparse
 import csv
 import pathlib
@@ -331,6 +314,8 @@ def main():
         config.LEAVE_S = 0.05
         config.OBSTACLE_CLEAR_S = 0.2
         config.LOG_DIR = "logs_sim"
+        config.CHECKPOINT_CONFIRM = 3
+        config.CHECKPOINT_MIN_GAP_S = 0
         hw, camera = SimHardware(), SimCamera()
         patrol = Patrol(hw, camera, None, args.laps)
         patrol.classifier = SimClassifier(patrol)

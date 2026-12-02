@@ -11,8 +11,8 @@ import tensorflow as tf
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from sklearn.metrics import (  # noqa: E402
+import matplotlib.pyplot as plt  
+from sklearn.metrics import (  
     ConfusionMatrixDisplay,
     classification_report,
     confusion_matrix,

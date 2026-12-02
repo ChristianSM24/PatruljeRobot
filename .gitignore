@@ -6,3 +6,7 @@ logs_sim/
 dataset/
 test_dataset/
 model_out/
+config_local.bak
+*.zip
+data/
+test.jpg

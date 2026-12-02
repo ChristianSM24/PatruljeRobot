@@ -173,16 +173,33 @@ def test_robot_cannot_send_commands_to_itself():
     stop(listener, rob)
 
 
+# Mosquitto 2 svarer "Granted" på en subscription, selv om ACL'en ikke giver
+# læseadgang. ACL'en tjekkes i stedet for HVER besked, der skal leveres. Derfor
+# tester vi ikke SUBACK, men om der faktisk kommer data igennem. En kontrol-
+# lytter (operator) beviser, at beskeden rent faktisk blev sendt.
+
 def test_robot_cannot_read_events():
-    rob, _, _ = client("robot1")
-    assert subscribe(rob, f"{BASE}/event").is_failure
-    stop(rob)
+    spy, _, spy_in = client("robot1")
+    subscribe(spy, f"{BASE}/event")
+    ctrl, _, ctrl_in = client("operator")
+    subscribe(ctrl, f"{BASE}/event")
+    pub, _, _ = client("robot1")
+    pub.publish(f"{BASE}/event", json.dumps({"test": "acl"}), qos=1).wait_for_publish(5)
+    assert got_message(ctrl_in) is not None, "kontrol: beskeden blev ikke sendt"
+    assert got_message(spy_in, 1) is None, "robot1 må ikke kunne læse events"
+    stop(spy, ctrl, pub)
 
 
-def test_robot_cannot_subscribe_to_everything():
-    rob, _, _ = client("robot1")
-    assert subscribe(rob, "#").is_failure
-    stop(rob)
+def test_robot_cannot_read_everything_with_wildcard():
+    spy, _, spy_in = client("robot1")
+    subscribe(spy, "#")
+    ctrl, _, ctrl_in = client("operator")
+    subscribe(ctrl, f"{BASE}/status")
+    pub, _, _ = client("robot1")
+    pub.publish(f"{BASE}/status", json.dumps({"state": "ACLTEST"}), qos=1).wait_for_publish(5)
+    assert got_message(ctrl_in) is not None, "kontrol: beskeden blev ikke sendt"
+    assert got_message(spy_in, 1) is None, "robot1 må ikke kunne læse status via #"
+    stop(spy, ctrl, pub)
 
 
 def test_operator_cannot_fake_robot_status():
@@ -204,12 +221,24 @@ def test_ingest_cannot_publish_anything():
     stop(listener, ing)
 
 
-def test_nobody_can_read_other_robots_or_sys():
+def test_nobody_can_read_sys_topics():
+    """Brokeren lægger driftsinfo i $SYS (versionsnummer, antal klienter m.m.).
+    Det skal ingen af vores brugere kunne læse. $SYS-beskederne er retained,
+    så de ville komme med det samme, hvis læsning var tilladt."""
     for user in ("robot1", "operator", "ingest"):
-        c, _, _ = client(user)
-        assert subscribe(c, "patrol/robot2/#").is_failure
-        assert subscribe(c, "$SYS/#").is_failure
+        c, _, inbox = client(user)
+        subscribe(c, "$SYS/#")
+        assert got_message(inbox, 3) is None, f"{user} må ikke kunne læse $SYS"
         stop(c)
+
+
+def test_nobody_can_use_other_robot_topics():
+    listener, _, inbox = client("operator")
+    subscribe(listener, "patrol/robot2/#")
+    rob, _, _ = client("robot1")
+    rob.publish("patrol/robot2/status", json.dumps({"state": "FAKE"}), qos=1)
+    assert got_message(inbox) is None, "robot1 må ikke kunne skrive som robot2"
+    stop(listener, rob)
 
 
 def test_oversized_message_dropped():

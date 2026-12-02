@@ -63,7 +63,6 @@ class Camera:
         time.sleep(2)
 
     def capture_bgr(self):
-        # Note: picamera2's "RGB888" format gives arrays in BGR order (what OpenCV expects).
         return self.cam.capture_array()
 
     def capture_rgb(self):

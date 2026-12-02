@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+
 import argparse
 import time
 
@@ -29,9 +30,9 @@ def main():
         if args.ir:
             print(f"raw values (black should read {config.IR_BLACK_VALUE}); Ctrl+C to stop")
             while True:
-                l, r = hw.ir_left.value, hw.ir_right.value
-                lb, rb = hw.line()
-                print(f"\rleft={l} right={r}   on black: left={lb!s:5} right={rb!s:5}", end="")
+                lb, cb, rb = hw.line3()
+                mid = "" if cb is None else f" centre={cb!s:5}"
+                print(f"\ron black: left={lb!s:5}{mid} right={rb!s:5}   ", end="")
                 time.sleep(0.1)
         elif args.distance:
             while True:

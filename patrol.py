@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
+"""Patrol robot: drives the route, classifies at checkpoints, reports over MQTT.
 
+    python patrol.py                    # wait for a "start" command over MQTT
+    python patrol.py --autostart        # start driving straight away
+    python patrol.py --autostart --laps 5   # stop after 5 laps (lap test for the report)
+    python patrol.py --simulate --autostart --laps 2   # no robot: fake track, fake camera
+
+States:  IDLE -> DRIVE -> CHECKPOINT -> LEAVE -> DRIVE ...
+         DRIVE -> OBSTACLE -> DRIVE        (something closer than OBSTACLE_CM)
+         DRIVE -> SEARCH -> DRIVE / LOST   (3 IR sensors only: line lost, turn to find it;
+                                            LOST waits for a "start" command)
+         any   -> STOPPED                  ("stop" command; "start" resumes)
+         "return": drive on without classifying until checkpoint 1, then IDLE.
+
+Every checkpoint, obstacle and command is logged to logs/patrol_<date>.csv,
+with the image saved under logs/images/ (evidence for the report).
+"""
 import argparse
 import csv
 import pathlib
@@ -48,13 +64,16 @@ class Patrol:
         self.max_laps = max_laps
 
         self.state = "IDLE"
-        self.checkpoint = 0          #last checkpoint passed (0 = none yet)
-        self.lap = 0                 #completed laps
+        self.checkpoint = 0          # last checkpoint passed (0 = none yet)
+        self.lap = 0                 # completed laps
         self.returning = False
         self.commands = queue.Queue()
         self.black_count = 0
         self.leave_until = 0.0
         self.clear_since = None
+        self.lost_since = None
+        self.search_until = 0.0
+        self.last_side = "left"      # where the line was last seen (for searching)
         self.last_status = 0.0
         self.stats = {"checkpoints": 0, "obstacles": 0, "reported": 0}
 
@@ -69,7 +88,7 @@ class Patrol:
             self.log.writerow(["time", "lap", "checkpoint", "event", "label", "confidence",
                                "inference_ms", "reported", "image"])
 
-    #helpers
+    # --- helpers ----------------------------------------------------------------
     def set_state(self, state):
         if state != self.state:
             print(f"[patrol] {self.state} -> {state}")
@@ -103,17 +122,23 @@ class Patrol:
                 self.set_state("STOPPED")
             elif cmd == "start":
                 self.returning = False
-                if self.state in ("IDLE", "STOPPED"):
+                if self.state in ("IDLE", "STOPPED", "LOST"):
                     self.set_state("DRIVE")
             elif cmd == "return":
                 self.returning = True
-                if self.state in ("IDLE", "STOPPED"):
+                if self.state in ("IDLE", "STOPPED", "LOST"):
                     self.set_state("DRIVE")
 
     def classify_and_report(self, event):
         import cv2
 
-        frame = self.camera.capture_bgr()
+        try:
+            frame = self.camera.capture_bgr()
+        except Exception as e:  # noqa: BLE001  a camera fault must not stop the patrol
+            print(f"[patrol] CAMERA ERROR at cp{self.checkpoint}: {e}")
+            self.write_log(f"{event}_camera_error")
+            self.stats["camera_errors"] = self.stats.get("camera_errors", 0) + 1
+            return
         t = time.perf_counter()
         label, conf, _ = self.classifier.classify(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         ms = (time.perf_counter() - t) * 1000
@@ -135,9 +160,10 @@ class Patrol:
               f"{'  -> reported' if reported is True else ''}")
         self.write_log(event, label, conf, ms, reported, image)
 
-    #the state machine
+    # --- the state machine ------------------------------------------------------
     def at_checkpoint(self):
         self.hw.stop()
+        self.last_cp_time = time.time()
         self.checkpoint = self.checkpoint % config.NUM_CHECKPOINTS + 1
         if self.checkpoint == 1 and self.stats["checkpoints"] > 0:
             self.lap += 1
@@ -166,8 +192,24 @@ class Patrol:
         if now - self.last_status >= config.STATUS_INTERVAL_S:
             self.send_status()
 
-        if self.state in ("IDLE", "STOPPED"):
+        if self.state in ("IDLE", "STOPPED", "LOST"):
             self.hw.stop()
+            return
+
+        if self.state == "SEARCH":           # 3 sensors: the line was lost, turn to find it
+            left, center, right = self.hw.line3()
+            if left or center or right:
+                self.lost_since = None
+                self.write_log("line_found")
+                self.set_state("DRIVE")
+                return
+            if now >= self.search_until:
+                self.hw.stop()
+                self.write_log("line_search_failed")
+                self.set_state("LOST")
+                return
+            s = config.SEARCH_SPEED
+            self.hw.set_motors(-s, s) if self.last_side == "left" else self.hw.set_motors(s, -s)
             return
 
         if self.state == "LEAVE":            # drive straight off the cross-line
@@ -187,7 +229,7 @@ class Patrol:
                 self.clear_since = None
             return
 
-        #DRIVE
+        # DRIVE
         if self.hw.distance_cm() < config.OBSTACLE_CM:
             self.hw.stop()
             self.stats["obstacles"] += 1
@@ -198,8 +240,14 @@ class Patrol:
                 self.classify_and_report("obstacle")
             return
 
-        left_black, right_black = self.hw.line()
-        if left_black and right_black:
+        self.follow_line(now)
+
+    def follow_line(self, now):
+        left, center, right = self.hw.line3()
+        three = center is not None
+        gap = getattr(config, "CHECKPOINT_MIN_GAP_S", 0)
+        recent = now - getattr(self, "last_cp_time", 0) < gap
+        if left and right and (center or not three) and not recent:   # cross-line under all sensors
             self.black_count += 1
             if self.black_count >= config.CHECKPOINT_CONFIRM:
                 self.black_count = 0
@@ -208,12 +256,43 @@ class Patrol:
                 self.hw.set_motors(config.CHECKPOINT_SPEED, config.CHECKPOINT_SPEED)
             return
         self.black_count = 0
-        if left_black:        # line under the left sensor: turn left
-            self.hw.set_motors(config.TURN_INNER, config.TURN_OUTER)
-        elif right_black:
-            self.hw.set_motors(config.TURN_OUTER, config.TURN_INNER)
-        else:
-            self.hw.set_motors(config.BASE_SPEED, config.BASE_SPEED)
+        base, outer, inner = config.BASE_SPEED, config.TURN_OUTER, config.TURN_INNER
+        if left and right:                   # both black right after a checkpoint: ignore, drive straight
+            self.hw.set_motors(base, base)
+            return
+
+        if not three:                        # 2 sensors, one each side of the line
+            if left:                         # line under the left sensor: turn left
+                self.hw.set_motors(inner, outer)
+            elif right:
+                self.hw.set_motors(outer, inner)
+            else:
+                self.hw.set_motors(base, base)
+            return
+
+        # 3 sensors: centre over the line, outer ones just outside it
+        if not (left or center or right):    # all white: the line is gone
+            self.lost_since = self.lost_since or now
+            if now - self.lost_since >= config.LOST_LINE_S:
+                self.search_until = now + config.SEARCH_S
+                self.write_log("line_lost")
+                self.set_state("SEARCH")
+            return                           # keep the last correction for a moment
+        self.lost_since = None
+        if left and not center:              # far off to the right: hard left
+            self.last_side = "left"
+            self.hw.set_motors(inner, outer)
+        elif left:                           # a little off: gentle left
+            self.last_side = "left"
+            self.hw.set_motors(config.SOFT_TURN_INNER, base)
+        elif right and not center:
+            self.last_side = "right"
+            self.hw.set_motors(outer, inner)
+        elif right:
+            self.last_side = "right"
+            self.hw.set_motors(base, config.SOFT_TURN_INNER)
+        else:                                # only the centre sees the line: straight on
+            self.hw.set_motors(base, base)
 
     def run(self, autostart):
         if autostart:
